@@ -1,4 +1,5 @@
 import json
+import os
 import sqlite3
 import unittest
 from unittest.mock import patch
@@ -7,23 +8,30 @@ import httpx
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.utils.db_tool import run_sql
 from demo.evaluate import CASES, equal_results, evaluate_case
 
 
 class EvaluationTests(unittest.TestCase):
-    def test_expected_rows_match_the_seed_fixture(self):
-        seed = CASES.with_name("init.sql").read_text(encoding="utf-8")
+    def check_reference_queries(self, query):
         cases = json.loads(CASES.read_text(encoding="utf-8"))
         self.assertGreaterEqual(len({case["id"] for case in cases}), 30)
+        for case in cases:
+            if "sql" in case:
+                with self.subTest(case=case["id"]):
+                    self.assertTrue(equal_results(query(case["sql"]), case["rows"], case.get("ordered", False)))
+
+    def test_expected_rows_match_the_seed_fixture(self):
+        seed = CASES.with_name("init.sql").read_text(encoding="utf-8")
         with sqlite3.connect(":memory:") as conn:
             for statement in seed.split(";"):
                 if statement.strip().startswith(("CREATE TABLE", "INSERT INTO")):
                     conn.execute(statement)
-            for case in cases:
-                if "sql" in case:
-                    with self.subTest(case=case["id"]):
-                        rows = conn.execute(case["sql"]).fetchall()
-                        self.assertTrue(equal_results(rows, case["rows"], case.get("ordered", False)))
+            self.check_reference_queries(lambda sql: conn.execute(sql).fetchall())
+
+    @unittest.skipUnless(os.getenv("CHECK_POSTGRES_FIXTURE") == "1", "requires the demo PostgreSQL database")
+    def test_expected_rows_match_the_postgres_fixture(self):
+        self.check_reference_queries(run_sql)
 
     def test_scoring_uses_database_rows_and_stream_completion(self):
         events = [{"node": "db_query", "output": {"raw_data": [{"total": 405.5}]}}, {"node": "analysis_end"}]

@@ -5,6 +5,7 @@ import math
 import os
 import time
 from collections import Counter
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from uuid import uuid4
@@ -16,7 +17,17 @@ CASES = Path(__file__).with_name("eval_cases.json")
 
 def comparable(row):
     values = row.values() if isinstance(row, dict) else row
-    return tuple(Decimal(str(value)) if type(value) in (int, float) else value for value in values)
+    return tuple(normalize(value) for value in values)
+
+
+def normalize(value):
+    if type(value) in (int, float):
+        return Decimal(str(value))
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, (dict, list)):
+        return json.dumps(value, sort_keys=True, ensure_ascii=False)
+    return value
 
 
 def equal_results(actual, expected, ordered=False):

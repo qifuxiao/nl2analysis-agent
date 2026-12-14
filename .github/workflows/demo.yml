@@ -27,9 +27,9 @@ jobs:
           rows = run_sql("SELECT COUNT(*) AS customers FROM demo_customers")
           assert rows == [{"customers": 4}], rows
           PY
-      - name: Run offline regression tests
+      - name: Run regressions and verify all reference queries on PostgreSQL
         run: |
-          docker compose run --rm --no-deps \
+          docker compose run --rm --no-deps -e CHECK_POSTGRES_FIXTURE=1 \
             -v "$PWD/tests:/app/tests:ro" -v "$PWD/demo:/app/demo:ro" \
             agent-api python -m unittest discover -s tests
       - name: Show startup errors
