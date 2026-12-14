@@ -4,6 +4,7 @@ Date: 2026-02-14 02:33:55
 FilePath: /nl2analysis-agent/app/llm/client.py
 '''
 import logging
+from functools import lru_cache
 from typing import Optional
 from langchain_openai import ChatOpenAI
 from app.core.config import settings
@@ -11,6 +12,7 @@ from app.core.config import settings
 # 配置日志
 logger = logging.getLogger(__name__)
 
+@lru_cache(maxsize=4)
 def get_llm(
     model: Optional[str] = None,
     temperature: float = 0.0,

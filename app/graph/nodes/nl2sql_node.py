@@ -7,15 +7,17 @@ FilePath: /nl2analysis-agent/app/graph/nodes/nl2sql_node.py
 Description: 这是默认设置,请设置`customMade`, 打开koroFileHeader查看配置 进行设置: https://github.com/OBKoro1/koro1FileHeader/wiki/%E9%85%8D%E7%BD%AE
 '''
 from app.llm.client import get_llm
-from app.core.schema_index import schema_index
+import asyncio
+
+from app.core.schema_index import get_schema_index
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
 from app.utils.db_tool import extract_pure_sql
 from app.memory.models import ChatMessage
 from app.core.logger import logger
-llm = get_llm()
 async def nl2sql_node(state):
-    tables = schema_index.retrieve(state["query"], k=5)
+    schema_index = await asyncio.to_thread(get_schema_index)
+    tables = await asyncio.to_thread(schema_index.retrieve, state["query"], k=5)
     tables_schema = "\n".join(tables)
 
     prompt = ChatPromptTemplate.from_messages([
@@ -23,7 +25,7 @@ async def nl2sql_node(state):
         ("human", "{question}")
     ])
 
-    sql_chain = prompt | llm | StrOutputParser()
+    sql_chain = prompt | get_llm() | StrOutputParser()
     # 使用 ainvoke 异步调用
     raw_sql = await sql_chain.ainvoke({
         "schema": tables_schema,

@@ -3,6 +3,8 @@ Author: qifuxiao 867225266@qq.com
 Date: 2026-02-14 02:13:45
 FilePath: /nl2analysis-agent/app/core/schema_index.py
 '''
+from threading import Lock
+
 from langchain_core.documents import Document
 from langchain_community.vectorstores import FAISS
 from langchain_openai import OpenAIEmbeddings
@@ -34,4 +36,13 @@ class SchemaIndex:
         docs = self.index.similarity_search(query, k=k)
         return [d.page_content for d in docs]
 
-schema_index = SchemaIndex()
+_schema_index: SchemaIndex | None = None
+_schema_index_lock = Lock()
+
+
+def get_schema_index() -> SchemaIndex:
+    global _schema_index
+    with _schema_index_lock:
+        if _schema_index is None:
+            _schema_index = SchemaIndex()
+        return _schema_index

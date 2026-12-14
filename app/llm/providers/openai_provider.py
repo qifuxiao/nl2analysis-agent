@@ -15,7 +15,7 @@ class OpenAIProvider(BaseLLMProvider):
     def __init__(self, api_key: str, base_url: str, model: str):
         self.client = AsyncOpenAI(
             api_key=api_key,
-            base_url=base_url
+            base_url=base_url or None
         )
         self.model = model
 

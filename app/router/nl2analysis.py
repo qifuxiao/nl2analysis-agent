@@ -8,7 +8,7 @@ Description: 这是默认设置,请设置`customMade`, 打开koroFileHeader查�
 '''
 # app/router/nl2analysis.py
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Header
 from fastapi.responses import StreamingResponse
 import asyncio
 from app.memory.backend import load_session
@@ -19,15 +19,17 @@ from app.llm.service import LLMService
 from app.utils.sse import sse_pack
 from app.schemas.query import QueryReq
 from app.core.logger import logger
+from app.core.auth import authorize_session
 router = APIRouter()
 
 
 @router.post("/nl2analysis/stream")
-async def nl2analysis_stream(req: QueryReq):
+async def nl2analysis_stream(req: QueryReq, authorization: str | None = Header(default=None)):
+    authorize_session(req.user_id, authorization)
 
     async def event_generator():
         # ⚡ 读取历史
-        session_mem = load_session(req.user_id, req.session_id)
+        session_mem = await asyncio.to_thread(load_session, req.user_id, req.session_id)
         from dataclasses import asdict
 
         history = [asdict(m) for m in session_mem.messages]
@@ -107,16 +109,25 @@ async def nl2analysis_stream(req: QueryReq):
                             "node": node_name,
                             "output": output
                         })
-
                     await asyncio.sleep(0)
 
                 except Exception:
                     logger.exception(
                         f"[Session {req.session_id}] Error processing node {node_name}"
                     )
+                    yield sse_pack({"node": "analysis_error", "msg": "分析失败，请稍后重试。"})
+                    return
+
+    async def stream_with_error_event():
+        try:
+            async for event in event_generator():
+                yield event
+        except Exception:
+            logger.exception("NL2Analysis workflow failed")
+            yield sse_pack({"node": "analysis_error", "msg": "分析失败，请检查服务配置或稍后重试。"})
 
     return StreamingResponse(
-        event_generator(),
+        stream_with_error_event(),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache, no-transform",

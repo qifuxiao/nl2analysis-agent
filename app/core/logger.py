@@ -1,6 +1,7 @@
 # app/core/logger.py
 import logging
 from logging.handlers import RotatingFileHandler
+from pathlib import Path
 import sys
 
 def setup_logger():
@@ -18,8 +19,10 @@ def setup_logger():
     logger.addHandler(console_handler)
 
     # 文件输出（可滚动）
+    log_dir = Path("logs")
+    log_dir.mkdir(exist_ok=True)
     file_handler = RotatingFileHandler(
-        "logs/nl2analysis.log", maxBytes=10*1024*1024, backupCount=5
+        log_dir / "nl2analysis.log", maxBytes=10*1024*1024, backupCount=5, encoding="utf-8"
     )
     file_handler.setLevel(logging.DEBUG)
     

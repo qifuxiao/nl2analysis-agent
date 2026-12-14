@@ -1,57 +1,75 @@
-'''
-Author: qifuxiao 867225266@qq.com
-Date: 2026-02-14 02:34:35
-FilePath: /alexqi/develop/nl2analysis-agent/app/tools/db_tool.py
-'''
-# app/tools/db_tool.py
-from sqlalchemy import create_engine, text
-from app.core.config import settings
 import math
-from fastapi.encoders import jsonable_encoder
 import re
-# 1. 动态构建数据库连接字符串
-# 格式: postgresql+psycopg2://user:password@host:port/dbname
-DATABASE_URL = (
-    f"postgresql+psycopg2://{settings.DB_USER}:{settings.DB_PASSWORD}"
-    f"@{settings.DB_HOST}:{settings.DB_PORT}/{settings.DB_NAME}"
-)
 
-# 2. 创建全局 Engine 实例
-# 建议加上 pool_pre_ping=True 自动检测并处理断开的连接
-engine = create_engine(DATABASE_URL, pool_pre_ping=True)
+from sqlglot import ErrorLevel, exp, parse
+from sqlglot.errors import SqlglotError
+
+from app.core.db import engine
+
+MAX_SQL_CHARS = 16_000
+MAX_QUERY_ROWS = 500
+QUERY_TIMEOUT_MS = 5_000
+FENCED_SQL = re.compile(r"```(?:sql|postgresql|postgres)?[ \t]*\r?\n(.*?)\r?\n```", re.I | re.S)
+
+
+class ReadOnlyQueryError(ValueError):
+    """The SQL cannot be executed by the read-only analysis path."""
+
+
+def extract_pure_sql(text: str) -> str:
+    sql = text.strip()
+    fenced = FENCED_SQL.fullmatch(sql)
+    return fenced.group(1).strip() if fenced else sql
+
+
+def validate_read_query(sql: str) -> str:
+    if not sql or len(sql) > MAX_SQL_CHARS:
+        raise ReadOnlyQueryError("查询为空或超出允许长度。")
+
+    try:
+        statements = [
+            statement for statement in parse(sql, read="postgres", error_level=ErrorLevel.RAISE)
+            if statement is not None and not isinstance(statement, exp.Semicolon)
+        ]
+        if len(statements) != 1 or not isinstance(statements[0], (exp.Select, exp.SetOperation)):
+            raise ReadOnlyQueryError("仅支持单条只读 SELECT 查询。")
+
+        query = statements[0]
+        forbidden = (exp.DML, exp.DDL, exp.Command, exp.Into, exp.Lock)
+        if any(isinstance(node, forbidden) for node in query.walk()):
+            raise ReadOnlyQueryError("查询中包含不允许的语句。")
+        return query.sql(dialect="postgres", comments=False, unsupported_level=ErrorLevel.RAISE)
+    except (SqlglotError, RecursionError) as error:
+        raise ReadOnlyQueryError("无法解析该 PostgreSQL 查询。") from error
+
 
 def run_sql(sql: str) -> list[dict]:
-    """
-    执行 SQL 查询并返回结果列表
-    """
-    with engine.connect() as conn:
-        # 使用 mappings() 将每一行转换为字典格式
-        result = conn.execute(text(sql))
-        # 结果处理：将 RowMapping 对象转为标准的 dict 列表
-        return [dict(row) for row in result.mappings()]
-def extract_pure_sql(text: str) -> str:
-    text = re.sub(r"```sql\n?", "", text, flags=re.IGNORECASE)
-    text = re.sub(r"```\n?", "", text)
-    if ";" in text:
-        text = text.split(";")[0] + ";"
-    return text.strip()
+    query = validate_read_query(sql)
+    if engine.dialect.name != "postgresql":
+        raise ReadOnlyQueryError("当前查询执行仅支持 PostgreSQL。")
+
+    with engine.begin() as connection:
+        connection.exec_driver_sql("SET TRANSACTION READ ONLY")
+        connection.exec_driver_sql(f"SET LOCAL statement_timeout = {QUERY_TIMEOUT_MS}")
+        with connection.exec_driver_sql(
+            query, execution_options={"stream_results": True, "no_parameters": True}
+        ) as result:
+            rows = result.mappings().fetchmany(MAX_QUERY_ROWS + 1)
+            if len(rows) > MAX_QUERY_ROWS:
+                raise ReadOnlyQueryError(f"查询结果超过 {MAX_QUERY_ROWS} 行，请增加筛选条件或先汇总。")
+            return [dict(row) for row in rows]
+
 
 def clean_nans(obj):
-    """递归将 NaN 和 Inf 转换为 None"""
-    if isinstance(obj, float):
-        if math.isnan(obj) or math.isinf(obj):
-            return None
-        return obj
-    elif isinstance(obj, dict):
-        return {k: clean_nans(v) for k, v in obj.items()}
-    elif isinstance(obj, list):
-        return [clean_nans(x) for x in obj]
+    """Convert non-finite floats to values suitable for JSON."""
+    if isinstance(obj, float) and not math.isfinite(obj):
+        return None
+    if isinstance(obj, dict):
+        return {key: clean_nans(value) for key, value in obj.items()}
+    if isinstance(obj, list):
+        return [clean_nans(value) for value in obj]
     return obj
 
-# 如果你想测试是否连通，可以增加一个简单的测试逻辑
+
 if __name__ == "__main__":
-    try:
-        test_res = run_sql("SELECT 1 as test")
-        print("数据库连接测试成功:", test_res)
-    except Exception as e:
-        print("数据库连接失败:", str(e))
+    print(run_sql("SELECT 1 AS test"))

@@ -1,30 +1,46 @@
-version: "3.9"
-
 services:
   agent-api:
-    image: agent-nl2sql:latest
-    container_name: agent-nl2sql-api
-    restart: always
-    env_file:
-      - .env
+    build: .
+    env_file: .env
     ports:
-      - "23010:23010"
+      - "127.0.0.1:${API_PORT:-23010}:8000"
     depends_on:
-      - redis
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:23010/health"]
-      interval: 30s
-      timeout: 5s
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
       retries: 3
+      start_period: 20s
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: demo
+      POSTGRES_USER: demo_owner
+      POSTGRES_PASSWORD: demo_owner
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./demo/init.sql:/docker-entrypoint-initdb.d/01-demo.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "demo_owner", "-d", "demo"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
   redis:
     image: redis:7-alpine
-    container_name: agent-redis
-    restart: always
-    ports:
-      - "6379:6379"
     volumes:
       - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
 volumes:
+  postgres_data:
   redis_data:

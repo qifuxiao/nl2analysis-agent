@@ -8,7 +8,7 @@ Description: 这是默认设置,请设置`customMade`, 打开koroFileHeader查�
 '''
 # app/graph/state.py
 
-from typing import TypedDict, List, Dict, Any, Optional
+from typing import NotRequired, TypedDict
 
 
 class GraphState(TypedDict):
@@ -19,5 +19,6 @@ class GraphState(TypedDict):
     sql_prompt: str
     sql: str
     raw_data: list
+    error: NotRequired[str]
     analysis_prompt: str
     analysis: str

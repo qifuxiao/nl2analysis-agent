@@ -24,11 +24,15 @@ class QueryReq(BaseModel):
 
     user_id: str = Field(
         ...,
-        description="用户ID（可用于多租户模型选择）"
+        min_length=1,
+        max_length=128,
+        description="会话所属用户"
     )
 
     session_id: str = Field(
         ...,
+        min_length=1,
+        max_length=128,
         description="会话ID（用于会话级记忆或日志追踪）"
     )
 

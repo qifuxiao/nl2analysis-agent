@@ -8,7 +8,7 @@ Description: 这是默认设置,请设置`customMade`, 打开koroFileHeader查�
 '''
 # app/agent/graph.py
 
-from langgraph.graph import StateGraph
+from langgraph.graph import END, StateGraph
 from app.graph.state import GraphState
 from app.graph.nodes import (
     pre_memory_node,
@@ -37,9 +37,14 @@ graph.set_entry_point("pre_memory")
 graph.add_edge("pre_memory", "nl2sql_prompt")
 graph.add_edge("nl2sql_prompt", "sql_llm")
 graph.add_edge("sql_llm", "db_query")
-graph.add_edge("db_query", "analysis_prompt")
 
 
+def route_after_query(state: GraphState) -> str:
+    return "stop" if state.get("error") else "analyze"
 
+
+graph.add_conditional_edges(
+    "db_query", route_after_query, {"stop": END, "analyze": "analysis_prompt"}
+)
 
 app_graph = graph.compile()

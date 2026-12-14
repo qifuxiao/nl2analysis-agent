@@ -1,0 +1,37 @@
+name: Demo verification
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and start the demo
+        run: |
+          cp .env.example .env
+          docker compose up -d --build --wait --wait-timeout 120
+      - name: Verify the HTTP endpoint and database fixture
+        run: |
+          curl --fail --silent --show-error http://127.0.0.1:23010/health
+          docker compose exec -T agent-api python -m app.utils.db_tool
+          docker compose exec -T agent-api python - <<'PY'
+          from app.utils.db_tool import run_sql
+
+          rows = run_sql("SELECT COUNT(*) AS orders FROM demo_orders")
+          assert rows == [{"orders": 6}], rows
+          rows = run_sql("SELECT COUNT(*) AS customers FROM demo_customers")
+          assert rows == [{"customers": 4}], rows
+          PY
+      - name: Run offline regression tests
+        run: |
+          docker compose run --rm --no-deps \
+            -v "$PWD/tests:/app/tests:ro" -v "$PWD/demo:/app/demo:ro" \
+            agent-api python -m unittest discover -s tests
+      - name: Show startup errors
+        if: failure()
+        run: docker compose logs --no-color --tail=100

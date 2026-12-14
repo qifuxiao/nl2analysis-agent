@@ -10,10 +10,9 @@ from app.llm.client import get_llm
 from app.utils.db_tool import extract_pure_sql
 from app.memory.models import ChatMessage
 from app.core.logger import logger
-llm = get_llm()
 
 async def sql_llm_node(state):
-    raw_sql_msg = await llm.ainvoke(state["sql_prompt"])
+    raw_sql_msg = await get_llm().ainvoke(state["sql_prompt"])
     raw_sql = raw_sql_msg.content  # 注意这里
     clean_sql = extract_pure_sql(raw_sql)
 #     state.setdefault("history", [])

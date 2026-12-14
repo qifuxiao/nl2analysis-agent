@@ -9,11 +9,9 @@ Description: 这是默认设置,请设置`customMade`, 打开koroFileHeader查�
 # app/graph/nodes/analysis.py
 
 from app.graph.state import GraphState
-import pandas as pd
 from app.llm.client import get_llm
 from app.memory.models import ChatMessage
 from app.core.logger import logger
-llm = get_llm()
 async def analysis_node(state: GraphState):
     raw_data = state.get("raw_data")
 
@@ -26,6 +24,8 @@ async def analysis_node(state: GraphState):
 ))
         return {"analysis": "未查询到数据。"}
 
+    import pandas as pd
+
     df = pd.DataFrame(raw_data)
     stats = df.describe(include="all").to_dict()
 
@@ -35,7 +35,7 @@ async def analysis_node(state: GraphState):
         "请输出中文业务结论，并给出1-2条运营建议。"
     )
 
-    result_text = await llm.ainvoke(prompt)
+    result_text = await get_llm().ainvoke(prompt)
     # state.setdefault("history", [])
     logger.info(f"{type(result_text)=}")
 #     state["history"].append(ChatMessage(
